@@ -1,47 +1,33 @@
-# CrossPert Standalone (trial#10)
+# CrossPert v5 — True Cross-Attention (Standalone)
 
-Self-contained version of CrossPert with true cross-attention. All STATE source
-code is vendored locally — no external STATE dependency required.
+Self-contained version of trial#7 with all STATE source code vendored locally — no external STATE dependency required.
 
-## Directory layout
+| Trial | Class | Attention Type | Mechanism |
+|-------|-------|---------------|-----------|
+| STATE (original) | — | GPT2 self-attention only | No cross-attention mechanism |
+| #6 | `CrossAttentionRefinement` | Joint self-attention | `attn([x; ctrl], [x; ctrl], [x; ctrl])` |
+| #7 / **#10** | `CrossAttention` | True cross-attention | `attn(x, ctrl, ctrl)` — queries from perturbed, keys/values from control |
 
-```
-trial#10/
-├── README.md
-├── code/               # All source code
-│   ├── model.py        # CrossPertModel (true cross-attention)
-│   ├── train.py        # Lightning training script
-│   ├── evaluate_tahoe.py
-│   ├── callbacks.py    # LossPlotCallback
-│   ├── plot_eval_results.py
-│   ├── run_train.sh
-│   ├── run_eval.sh
-│   ├── run_all_eval.sh
-│   └── state/          # Vendored STATE package (minimal)
-├── configs/            # Dataset configs (TOML)
-├── checkpoints/        # Training checkpoints (auto-created)
-├── charts/             # Loss plots (auto-created)
-└── results/            # Eval results (auto-created)
-```
+### What v4 (trial#6) did
 
-## Usage
+Concatenated perturbed and control representations along the sequence dimension, then ran self-attention on the combined sequence. Only the perturbed portion of the output was used, but every token still attended to every other token in both sequences. The `CrossPert` name implied cross-attention but the implementation was joint self-attention.
 
-```bash
-# Train
-./code/run_train.sh
+### What v5 (trial#7 / #10) does
 
-# Evaluate a single checkpoint
-./code/run_eval.sh [checkpoint_path] [output_dir]
+Perturbed tokens query the control representation directly: `MultiheadAttention(Q=x_perturbed, K=control, V=control)`. Each perturbed token can selectively pull information from control tokens, while control tokens remain independent of the perturbed stream.
 
-# Evaluate all checkpoints + plot metric trends
-./code/run_all_eval.sh
-```
+### Additional modifications to STATE
 
-## What's vendored
+- **MSE auxiliary loss** (weight=0.1) — added on top of STATE's Sinkhorn (energy) loss to stabilize per-cell accuracy
+- **Xavier initialization** — applied to all linear layers in the cross-attention module for better gradient flow at training start
 
-Minimal subset of STATE copied into `code/state/`:
-- `state/tx/models/base.py` — `PerturbationModel`, `LatentToGeneDecoder`
-- `state/tx/models/utils.py` — `build_mlp`, `get_activation_class`, `get_transformer_backbone`, `GPT2BidirectionalModel`
-- `state/tx/utils/__init__.py` — `get_loggers` (simplified, CSV only)
+### Files
 
-The `cell_load` package remains an installed pip dependency (it's in the venv).
+- `code/model.py` — `CrossPertModel` with `CrossAttention` module
+- `code/train.py` — Lightning training script
+- `code/evaluate_tahoe.py` — Tahoe evaluation script
+- `code/callbacks.py` — LossPlotCallback
+- `code/plot_eval_results.py` — Metric trend charts across checkpoints
+- `code/state/` — Vendored STATE package (minimal: PerturbationModel, GPT2BidirectionalModel, build_mlp)
+- `configs/tahoe_ver2.toml` — Dataset config
+- `code/run_train.sh` / `code/run_eval.sh` / `code/run_all_eval.sh` — Convenience scripts
